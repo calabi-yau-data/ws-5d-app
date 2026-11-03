@@ -1,10 +1,15 @@
+begin;
+
+drop table if exists reflexive5d_stats, non_reflexive5d_stats;
+drop type if exists reflexive5d_stats_selector, non_reflexive5d_stats_selector;
+
 create type reflexive5d_stats_selector
     as enum ('h11', 'h12', 'h13', 'h22', 'chi');
 
 create type non_reflexive5d_stats_selector
     as enum ('vertex_count', 'facet_count', 'point_count');
 
-create unlogged table reflexive5d_stats (
+create table reflexive5d_stats (
     selector reflexive5d_stats_selector not null,
     h11_min int4 not null,
     h11_max int4 not null,
@@ -24,7 +29,7 @@ create unlogged table reflexive5d_stats (
     ws_count int8 not null
 );
 
-create unlogged table non_reflexive5d_stats (
+create table non_reflexive5d_stats (
     selector non_reflexive5d_stats_selector not null,
     vertex_count_min int4 not null,
     vertex_count_max int4 not null,
@@ -170,6 +175,8 @@ select
     sum(ws_count)
 from non_reflexive5d
 group by point_count;
+
+commit;
 
 analyze reflexive5d_stats;
 analyze non_reflexive5d_stats;

@@ -79,7 +79,8 @@ Create user:
 ```sql
 create user polyhedra_reader password 'not_so_secret';
 grant connect on database polyhedra to polyhedra_reader;
-grant select on reflexive5d, reflexive5d_stats, non_reflexive5d, non_reflexive5d_stats to polyhedra_reader;
+grant select on all tables in schema public to polyhedra_reader;
+alter default privileges in schema public grant select on tables to polyhedra_reader;
 ```
 
 ## Back-end
