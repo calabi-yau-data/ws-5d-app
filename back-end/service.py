@@ -187,7 +187,8 @@ def service(app, engine, name, all_fields, table_name, stats_table_name, read_ws
         ]
 
         query = sqlalchemy.sql.select(*columns) \
-                              .group_by(ws_table.c[target_field])
+                              .group_by(ws_table.c[target_field]) \
+                              .order_by(ws_table.c[target_field])
 
         for field in request_fields:
             query = query.where(ws_table.c[field] == request_fields[field])
