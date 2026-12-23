@@ -164,13 +164,13 @@ def service(app, engine, name, all_fields, table_name, stats_table_name, read_ws
 
         return stream_response(query, generate)
 
-    @app.route("/" + name + "_<target_field>,<request>.txt", endpoint=name + "numbers")
+    # List the fields explicitly, since a plain <target_field> would match
+    # everything up to the last comma.
+    @app.route("/" + name + "_<any(" + ",".join(all_fields) + "):target_field>,<request>.txt",
+               endpoint=name + "numbers")
     def ws_numbers_handler(target_field, request):
         request = urllib.parse.parse_qs(request.replace(",", "&"))
         request_fields = parse_request({k: v[0] for k, v in request.items()})
-
-        if not target_field in all_fields:
-            flask.abort(404)  # not found
 
         stats = get_stats(request_fields)
 
