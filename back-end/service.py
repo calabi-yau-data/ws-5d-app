@@ -8,7 +8,7 @@ import config
 
 
 def service(app, engine, name, all_fields, table_name, stats_table_name, read_ws, format_ws):
-    metadata = sqlalchemy.MetaData(bind=engine)
+    metadata = sqlalchemy.MetaData()
 
     columns = [
         Column("ws_count", Integer, nullable=False),
@@ -27,22 +27,19 @@ def service(app, engine, name, all_fields, table_name, stats_table_name, read_ws
                 for field in all_fields]
     columns += [Column(field + "_count", Integer, nullable=False)
                 for field in all_fields]
-    stats_table = sqlalchemy.Table(stats_table_name, metadata, autoload=True)
+    stats_table = sqlalchemy.Table(stats_table_name, metadata, autoload_with=engine)
 
     def get_stats_single(field, value):
-        query = sqlalchemy.sql.select([stats_table]) \
+        query = sqlalchemy.sql.select(stats_table) \
             .where(stats_table.c.selector == field) \
             .where(stats_table.c[field + "_min"] == value)
 
-        result = engine.execute(query)
-        try:
-            row = result.first()
+        with engine.connect() as conn:
+            row = conn.execute(query).mappings().first()
             if row is None:
                 return None
 
             return dict(row)
-        finally:
-            result.close()
 
     def get_stats_multi(request):
         columns = [func.sum(ws_table.c.ws_count).label("ws_count")]
@@ -53,21 +50,18 @@ def service(app, engine, name, all_fields, table_name, stats_table_name, read_ws
         columns += [func.count(ws_table.c[field].distinct())
                     .label(field + "_count") for field in all_fields]
 
-        query = sqlalchemy.sql.select(columns)
+        query = sqlalchemy.sql.select(*columns)
 
         for field in request:
             query = query.where(ws_table.c[field] == request[field])
 
-        result = engine.execute(query)
-        try:
-            row = result.first()
+        with engine.connect() as conn:
+            row = conn.execute(query).mappings().first()
 
-            if row is None or row.ws_count is None:
+            if row is None or row["ws_count"] is None:
                 return None
 
             return dict(row)
-        finally:
-            result.close()
 
     def get_stats(request):
         if len(request) == 0:
@@ -87,6 +81,20 @@ def service(app, engine, name, all_fields, table_name, stats_table_name, read_ws
             except:
                 pass
         return request
+
+    def stream_response(query, generate):
+        conn = engine.connect().execution_options(stream_results=True)
+        try:
+            rows = conn.execute(query).mappings()
+        except:
+            conn.close()
+            raise
+
+        response = flask.Response(generate(rows), mimetype="text/plain")
+        # Unlike a "finally" in the generator, this also runs if the generator
+        # is never started, e.g. for HEAD requests.
+        response.call_on_close(conn.close)
+        return response
 
     @app.route("/" + name + "_stats", endpoint=name + "stats")
     def stats_handler():
@@ -131,12 +139,10 @@ def service(app, engine, name, all_fields, table_name, stats_table_name, read_ws
 
         request_fields = parse_request({k: v[0] for k, v in request.items()})
 
-        query = sqlalchemy.sql.select([ws_table])
+        query = sqlalchemy.sql.select(ws_table)
 
         for field in request_fields:
             query = query.where(ws_table.c[field] == request_fields[field])
-
-        result = engine.execution_options(stream_results=True).execute(query)
 
         def format(row, limit):
             ws_data = io.BytesIO(row["ws_data"])
@@ -146,20 +152,17 @@ def service(app, engine, name, all_fields, table_name, stats_table_name, read_ws
                 for _ in range(min(row["ws_count"], limit))
             ])
 
-        def responder():
+        def generate(rows):
             ws_count = 0
 
-            try:
-                for row in result:
-                    yield format(dict(row), ws_limit - ws_count)
+            for row in rows:
+                yield format(dict(row), ws_limit - ws_count)
 
-                    ws_count += row["ws_count"]
-                    if ws_count >= ws_limit:
-                        break
-            finally:
-                result.close()
+                ws_count += row["ws_count"]
+                if ws_count >= ws_limit:
+                    break
 
-        return flask.Response(responder(), mimetype="text/plain")
+        return stream_response(query, generate)
 
     @app.route("/" + name + "_<target_field>,<request>.txt", endpoint=name + "numbers")
     def ws_numbers_handler(target_field, request):
@@ -183,23 +186,18 @@ def service(app, engine, name, all_fields, table_name, stats_table_name, read_ws
             func.sum(ws_table.c.ws_count).label("ws_count")
         ]
 
-        query = sqlalchemy.sql.select(columns) \
+        query = sqlalchemy.sql.select(*columns) \
                               .group_by(ws_table.c[target_field])
 
         for field in request_fields:
             query = query.where(ws_table.c[field] == request_fields[field])
 
-        result = engine.execution_options(stream_results=True).execute(query)
-
-        def responder():
+        def generate(rows):
             yield target_field + ",hodge_triple_count,ws_count\n"
 
-            try:
-                for row in result:
-                    yield (str(row[target_field]) + ","
-                           + str(row["hodge_triple_count"]) + ","
-                           + str(row["ws_count"]) + "\n")
-            finally:
-                result.close()
+            for row in rows:
+                yield (str(row[target_field]) + ","
+                       + str(row["hodge_triple_count"]) + ","
+                       + str(row["ws_count"]) + "\n")
 
-        return flask.Response(responder(), mimetype="text/plain")
+        return stream_response(query, generate)

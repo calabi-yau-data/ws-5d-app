@@ -87,22 +87,27 @@ alter default privileges in schema public grant select on tables to polyhedra_re
 
 ### Development
 
+Install [uv](https://docs.astral.sh/uv/), then run
 ```sh
-apt-get install python3
 cd back-end
-virtualenv -p python3 python
-source python/bin/activate
-pip install -r requirements.txt
-DB=postgresql://polyhedra_reader:not_so_secret@127.0.0.1/polyhedra FLASK_APP=polyhedra5d.py flask run --port=64823
+DB=postgresql://polyhedra_reader:not_so_secret@127.0.0.1/polyhedra uv run flask --app polyhedra5d run --port=64823
 ```
 
 ### Deployment
 
 Install the dependencies
 ```sh
-apt-get install python3 python3-flask python3-sqlalchemy python3-psycopg2 gunicorn3 supervisor postgresql nginx
+apt-get install python3 supervisor postgresql nginx
 ... or ...
-dnf install python3 python3-flask python3-sqlalchemy python3-psycopg2 python3-gunicorn supervisor postgresql nginx
+dnf install python3 supervisor postgresql nginx
+```
+
+Install [uv](https://docs.astral.sh/uv/), then create the virtual environment. It
+uses the system Python because the service user can't read a Python that uv
+installs in another user's home directory.
+```sh
+cd /path/to/back-end
+uv sync --locked --no-managed-python
 ```
 
 Generate attribute lists
@@ -125,7 +130,7 @@ done
 /etc/supervisor/conf.d/polyhedra5d.conf:
 ```ini
 [program:polyhedra5d]
-command=/usr/bin/gunicorn3 -b 127.0.0.1:64823 polyhedra5d:app
+command=/path/to/back-end/.venv/bin/gunicorn -b 127.0.0.1:64823 polyhedra5d:app
 directory=/path/to/back-end
 environment=DB="postgresql://polyhedra_reader:not_so_secret@127.0.0.1/polyhedra"
 user=nobody
